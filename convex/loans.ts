@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
+import { internal } from "./_generated/api";
 import { vLoanStatus } from "./schema";
 import { assertDate, overlaps, requireAdmin, requireUser, todayUTC } from "./lib";
 
@@ -26,7 +27,7 @@ export const request = mutation({
     if (tool.ownerId === me._id) throw new ConvexError("You can't borrow your own tool.");
     await assertNoClash(ctx, toolId, { startDate, endDate });
 
-    return await ctx.db.insert("loans", {
+    const loanId = await ctx.db.insert("loans", {
       toolId,
       borrowerId: me._id,
       ownerId: tool.ownerId, // copied so later checks are a field compare, not a join
@@ -35,6 +36,8 @@ export const request = mutation({
       status: "pending",
       updatedAt: Date.now(),
     });
+    await ctx.scheduler.runAfter(0, internal.notify.loanEvent, { loanId, status: "pending" });
+    return loanId;
   },
 });
 
@@ -97,9 +100,10 @@ async function loadForActor(
   return loan;
 }
 
-async function setStatus(ctx: MutationCtx, loan: Doc<"loans">, status: Doc<"loans">["status"]) {
+// Every status change goes through here, so every change notifies (only if the transaction commits).
+export async function setStatus(ctx: MutationCtx, loan: Doc<"loans">, status: Doc<"loans">["status"]) {
   await ctx.db.patch("loans", loan._id, { status, updatedAt: Date.now() });
-  // Step 4: schedule the n8n notification here.
+  await ctx.scheduler.runAfter(0, internal.notify.loanEvent, { loanId: loan._id, status });
 }
 
 async function assertNoClash(ctx: QueryCtx, toolId: Id<"tools">, range: { startDate: string; endDate: string }) {

@@ -9,8 +9,10 @@
  */
 
 import type * as constants from "../constants.js";
+import type * as hmac from "../hmac.js";
 import type * as lib from "../lib.js";
 import type * as loans from "../loans.js";
+import type * as notify from "../notify.js";
 import type * as tools from "../tools.js";
 import type * as users from "../users.js";
 
@@ -22,8 +24,10 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   constants: typeof constants;
+  hmac: typeof hmac;
   lib: typeof lib;
   loans: typeof loans;
+  notify: typeof notify;
   tools: typeof tools;
   users: typeof users;
 }>;

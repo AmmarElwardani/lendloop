@@ -3,6 +3,7 @@ import { mutation, query, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { vCategory, vCondition } from "./schema";
 import { assertLength, overlaps, requireUser, todayUTC } from "./lib";
+import { setStatus } from "./loans";
 
 // ponytail: lists capped at 200 rows; switch to .paginate() when the catalogue grows past that.
 const LIMIT = 200;
@@ -156,9 +157,7 @@ export const remove = mutation({
       .query("loans")
       .withIndex("by_tool_status", (q) => q.eq("toolId", toolId).eq("status", "pending"))
       .take(100);
-    for (const loan of pending) {
-      await ctx.db.patch("loans", loan._id, { status: "cancelled", updatedAt: Date.now() });
-    }
+    for (const loan of pending) await setStatus(ctx, loan, "cancelled");
     return null;
   },
 });

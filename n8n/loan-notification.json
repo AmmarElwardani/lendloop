@@ -1,0 +1,201 @@
+{
+  "id": "lendloopNotify01",
+  "name": "LendLoop - Loan notification",
+  "nodes": [
+    {
+      "id": "e92d20fc-70eb-55e8-bd84-4a1500891c90",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-loan-event",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "webhookId": "d34b3251-1621-52d7-8c28-c2fa857c340d"
+    },
+    {
+      "id": "07f20220-5a13-5a80-9a8f-5535188c4722",
+      "name": "Verify HMAC",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Verify the HMAC on the RAW request body (re-serialised JSON could differ byte-for-byte).\n// Rejects: missing headers, timestamps outside a 5-minute window (replay), bad signatures.\nconst crypto = require('crypto');\nconst secret = $env.N8N_WEBHOOK_SECRET; // from container env, never stored in this workflow\nconst headers = $input.first().json.headers || {};\nconst ts = headers['x-lendloop-timestamp'];\nconst sig = headers['x-lendloop-signature'] || '';\nconst reject = (reason) => [{ json: { valid: false, reason } }];\n\nif (!secret) return reject('receiver not configured');\nif (!ts || !sig) return reject('missing signature headers');\nconst skew = Math.abs(Date.now() / 1000 - Number(ts));\nif (!Number.isFinite(skew) || skew > 300) return reject('stale or invalid timestamp');\n\nconst raw = (await this.helpers.getBinaryDataBuffer(0, 'data')).toString('utf8');\nconst expected = 'sha256=' + crypto.createHmac('sha256', secret).update(`${ts}.${raw}`).digest('hex');\nconst a = Buffer.from(expected);\nconst b = Buffer.from(sig);\nif (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return reject('bad signature');\n\nconst payload = JSON.parse(raw);\n// Idempotency: Convex retries can deliver the same event twice. Keys are remembered\n// (after a successful send) in workflow static data, pruned after 7 days.\nconst seen = $getWorkflowStaticData('global').seen || {};\nreturn [{ json: { valid: true, duplicate: Boolean(seen[payload.idempotencyKey]), payload } }];\n"
+      }
+    },
+    {
+      "id": "e5847811-43fe-5a88-9cb4-fbab4bd34124",
+      "name": "Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "314f5921-53c9-57b4-ac20-8efe1565a5ae",
+      "name": "Build message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "// Turn the event into a short message. Uses only fields from the minimal payload.\nreturn $input.all().map(({ json: { payload: p, duplicate } }) => {\n  const dates = p.startDate === p.endDate ? p.startDate : `${p.startDate} to ${p.endDate}`;\n  const [subject, body] = {\n    'loan.requested': [`New request for your ${p.toolName}`, `Someone would like to borrow your ${p.toolName} for ${dates}. Open LendLoop > Incoming to approve or decline.`],\n    'loan.approved': [`Approved: ${p.toolName}`, `Good news: your request for the ${p.toolName} (${dates}) was approved.`],\n    'loan.declined': [`Declined: ${p.toolName}`, `Your request for the ${p.toolName} (${dates}) was declined. Try another date or tool.`],\n    'loan.cancelled': [`Request cancelled: ${p.toolName}`, `The request for your ${p.toolName} (${dates}) was cancelled.`],\n    'loan.returned': [`Returned: ${p.toolName}`, `The ${p.toolName} has been marked as returned. Thanks for borrowing!`],\n  }[p.event] ?? [`Update on ${p.toolName}`, `Status: ${p.status}`];\n  return { json: { duplicate, idempotencyKey: p.idempotencyKey, to: p.recipient.email, subject, text: `Hi ${p.recipient.name},\\n\\n${body}\\n\\n- LendLoop` } };\n});\n"
+      }
+    },
+    {
+      "id": "95828103-2ce7-5770-9a27-fd218d7728d8",
+      "name": "Send notification (mock)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "// MOCK delivery: the message is recorded in this execution (n8n > Executions) instead of emailed.\\n// Swap this node for an Email/Slack node in production.\nconst store = $getWorkflowStaticData('global');\nstore.seen = store.seen || {};\nconst now = Date.now();\nfor (const [k, t] of Object.entries(store.seen)) if (now - t > 7 * 864e5) delete store.seen[k];\n\nreturn $input.all().map(({ json: m }) => {\n  if (m.duplicate) {\n    console.log(`[lendloop] duplicate ${m.idempotencyKey}, not sent again`);\n    return { json: { sent: false, duplicate: true, idempotencyKey: m.idempotencyKey } };\n  }\n  console.log(`[lendloop] MOCK EMAIL to=${m.to} subject=\"${m.subject}\"`);\n  store.seen[m.idempotencyKey] = now; // remember only after a successful send\n  return { json: { sent: true, to: m.to, subject: m.subject, text: m.text, at: new Date(now).toISOString() } };\n});\n"
+      }
+    },
+    {
+      "id": "d4a457e4-dcd2-5b65-8050-8e876a4133e8",
+      "name": "Respond 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": true, \"sent\": $json.sent } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "c155cb6a-873d-5c6d-b158-0e95cce6d2a4",
+      "name": "Respond 401",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        660,
+        120
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": false, \"error\": $json.reason } }}",
+        "options": {
+          "responseCode": 401
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify HMAC",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify HMAC": {
+      "main": [
+        [
+          {
+            "node": "Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid?": {
+      "main": [
+        [
+          {
+            "node": "Build message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build message": {
+      "main": [
+        [
+          {
+            "node": "Send notification (mock)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send notification (mock)": {
+      "main": [
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "pinData": {}
+}

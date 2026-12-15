@@ -16,5 +16,6 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - n8n_data:/home/node/.n8n
+      - ./n8n:/home/node/workflows # workflow JSON for import/export
 volumes:
   n8n_data:
