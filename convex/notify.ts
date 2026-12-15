@@ -77,15 +77,19 @@ export const record = internalMutation({
     status: v.union(v.literal("sent"), v.literal("failed")),
     detail: v.optional(v.string()),
   },
-  returns: v.null(),
+  returns: v.union(v.literal("inserted"), v.literal("updated"), v.literal("duplicate")),
   handler: async (ctx, args) => {
     const existing = await ctx.db
       .query("automationEvents")
       .withIndex("by_key", (q) => q.eq("idempotencyKey", args.idempotencyKey))
       .unique();
-    if (!existing) await ctx.db.insert("automationEvents", args);
-    else if (existing.status !== "sent") await ctx.db.patch("automationEvents", existing._id, { status: args.status, detail: args.detail });
-    return null;
+    if (!existing) {
+      await ctx.db.insert("automationEvents", args);
+      return "inserted";
+    }
+    if (existing.status === "sent") return "duplicate"; // never downgrade or double-count a success
+    await ctx.db.patch("automationEvents", existing._id, { status: args.status, detail: args.detail });
+    return "updated";
   },
 });
 

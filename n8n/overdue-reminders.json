@@ -1,0 +1,238 @@
+{
+  "id": "lendloopOverdue1",
+  "name": "LendLoop - Overdue reminders",
+  "nodes": [
+    {
+      "id": "432ea160-91a4-546c-a70d-ff11c6e091bd",
+      "name": "Daily at 08:00 UTC",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "99c47109-80b9-5e8c-b204-67a539641aea",
+      "name": "Run now (manual)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "4cc24168-f94e-5c22-be5e-f717bc21e314",
+      "name": "Sign GET",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Sign the GET. A GET has no body, so the signed content is \"GET /overdue-loans\",\n// which ties the signature to this one endpoint. Secret comes from container env.\nconst crypto = require('crypto');\nconst ts = Math.floor(Date.now() / 1000).toString();\nconst sig = 'sha256=' + crypto.createHmac('sha256', $env.CONVEX_HTTP_SECRET).update(`${ts}.GET /overdue-loans`).digest('hex');\nreturn [{ json: { ts, sig } }];\n"
+      }
+    },
+    {
+      "id": "7690d800-0e04-5bed-bddd-7f22d5406bd6",
+      "name": "Get overdue loans",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.CONVEX_SITE_URL }}/overdue-loans",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.sig }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "fbb00395-19ff-5b24-9394-2ef803e9057b",
+      "name": "One item per loan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// One item per overdue loan. No loans -> no items -> the run ends here.\nreturn ($input.first().json.loans || []).map((loan) => ({ json: loan }));\n"
+      }
+    },
+    {
+      "id": "82c8ebc7-a834-5a1c-b536-7a4de52c6721",
+      "name": "Send reminder (mock)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// MOCK delivery: the reminder is recorded in this execution (n8n > Executions) instead of emailed.\n// Swap this node for an Email/Slack node in production.\n// If a reminder went out but the write-back failed, a later run must not send it again:\n// sent keys are remembered in workflow static data (pruned after 7 days).\nconst store = $getWorkflowStaticData('global');\nstore.sent = store.sent || {};\nconst now = Date.now();\nfor (const [k, t] of Object.entries(store.sent)) if (now - t > 7 * 864e5) delete store.sent[k];\n\nreturn $input.all().map(({ json: l }) => {\n  const already = Boolean(store.sent[l.idempotencyKey]);\n  const days = l.daysOverdue === 1 ? '1 day' : `${l.daysOverdue} days`;\n  const subject = `Reminder: please return the ${l.toolName}`;\n  const text = `Hi ${l.borrower.name},\\n\\nThe ${l.toolName} was due back on ${l.endDate} (${days} ago). Please return it and ask the owner to mark it returned in LendLoop.\\n\\n- LendLoop`;\n  if (!already) store.sent[l.idempotencyKey] = now;\n  return { json: { loanId: l.loanId, idempotencyKey: l.idempotencyKey, status: 'sent', alreadySent: already, to: l.borrower.email, subject, text } };\n});\n"
+      }
+    },
+    {
+      "id": "99239dfb-c115-58d4-87ca-4a96cacb8c53",
+      "name": "Sign write-back",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Build the write-back body as ONE exact string and sign those bytes; the HTTP node\n// sends this string unchanged (raw body), so Convex verifies exactly what was signed.\nconst crypto = require('crypto');\nreturn $input.all().map(({ json: r }) => {\n  const body = JSON.stringify({ loanId: r.loanId, idempotencyKey: r.idempotencyKey, status: r.status });\n  const ts = Math.floor(Date.now() / 1000).toString();\n  const sig = 'sha256=' + crypto.createHmac('sha256', $env.CONVEX_HTTP_SECRET).update(`${ts}.${body}`).digest('hex');\n  return { json: { body, ts, sig } };\n});\n"
+      }
+    },
+    {
+      "id": "8c75d144-321c-576d-8725-4c252309905a",
+      "name": "Write back status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CONVEX_SITE_URL }}/reminder-status",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.sig }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Daily at 08:00 UTC": {
+      "main": [
+        [
+          {
+            "node": "Sign GET",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign GET": {
+      "main": [
+        [
+          {
+            "node": "Get overdue loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get overdue loans": {
+      "main": [
+        [
+          {
+            "node": "One item per loan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per loan": {
+      "main": [
+        [
+          {
+            "node": "Send reminder (mock)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send reminder (mock)": {
+      "main": [
+        [
+          {
+            "node": "Sign write-back",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign write-back": {
+      "main": [
+        [
+          {
+            "node": "Write back status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now (manual)": {
+      "main": [
+        [
+          {
+            "node": "Sign GET",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "pinData": {}
+}
