@@ -1,8 +1,12 @@
-import { clerkMiddleware } from "@clerk/nextjs/server";
+import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 
-// Makes Clerk's auth state available to the app. Route protection is added in Step 3;
-// it is UX only, Convex functions do the real authorization.
-export default clerkMiddleware();
+// Sends signed-out visitors to sign-in. This is UX only: every Convex function
+// checks identity and permissions itself, so skipping this proxy gains nothing.
+const isPrivate = createRouteMatcher(["/tools(.*)", "/me(.*)", "/admin(.*)"]);
+
+export default clerkMiddleware(async (auth, req) => {
+  if (isPrivate(req)) await auth.protect();
+});
 
 export const config = {
   matcher: [

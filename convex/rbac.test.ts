@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 // Proves the authorization rules hold when functions are called directly
 // (as a malicious client could from the browser console), not just via the UI.
 import { convexTest } from "convex-test";
