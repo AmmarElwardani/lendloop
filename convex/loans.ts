@@ -127,13 +127,27 @@ const vLoanView = v.object({
   endDate: v.string(),
   status: vLoanStatus,
   overdue: v.boolean(),
+  // Bonus: latest automation activity (notification or reminder) for this loan.
+  lastEvent: v.union(
+    v.null(),
+    v.object({
+      type: v.union(v.literal("request_notified"), v.literal("reminder_sent")),
+      status: v.union(v.literal("sent"), v.literal("failed")),
+      at: v.number(),
+    }),
+  ),
 });
 
 async function toView(ctx: QueryCtx, l: Doc<"loans">) {
-  const [tool, borrower, owner] = await Promise.all([
+  const [tool, borrower, owner, event] = await Promise.all([
     ctx.db.get("tools", l.toolId),
     ctx.db.get("users", l.borrowerId),
     ctx.db.get("users", l.ownerId),
+    ctx.db
+      .query("automationEvents")
+      .withIndex("by_loan", (q) => q.eq("loanId", l._id))
+      .order("desc")
+      .first(),
   ]);
   return {
     _id: l._id,
@@ -144,6 +158,8 @@ async function toView(ctx: QueryCtx, l: Doc<"loans">) {
     endDate: l.endDate,
     status: l.status,
     overdue: l.status === "approved" && l.endDate < todayUTC(),
+    // No `detail`: failure reasons are operator info, kept in the dashboard.
+    lastEvent: event && { type: event.type, status: event.status, at: event._creationTime },
   };
 }
 

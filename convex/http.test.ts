@@ -57,6 +57,10 @@ describe("POST /reminder-status", () => {
     const rows = await t.run((ctx) => ctx.db.query("automationEvents").collect());
     expect(rows).toHaveLength(1);
     expect((await (await getOverdue(t)).json()).loans).toHaveLength(0); // second cron run today: nothing to send
+
+    // Bonus activity line: the borrower sees the reminder on their loan.
+    const [mine] = await t.withIdentity({ subject: "bob", name: "bob", email: "bob@test.dev" }).query(api.loans.myRequests, {});
+    expect(mine.lastEvent).toMatchObject({ type: "reminder_sent", status: "sent" });
   });
 
   test("rejects tampered bodies, foreign keys and unknown loans", async () => {

@@ -1,0 +1,48 @@
+{
+  "id": "lendloopErrors01",
+  "name": "LendLoop - Error handler",
+  "nodes": [
+    {
+      "id": "a7585c22-5138-599a-a761-4412a1852faa",
+      "name": "On workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "f6787569-96b1-5d27-9412-1e1733ca7071",
+      "name": "Alert (mock)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Mock alert: in production this would page / post to Slack. Kept in the execution log.\n// Only metadata is forwarded: no request bodies, so no borrower emails leak into alerts.\nconst e = $json;\nreturn [{ json: {\n  alert: 'LendLoop automation failed',\n  workflow: e.workflow?.name,\n  node: e.execution?.lastNodeExecuted,\n  message: e.execution?.error?.message,\n  executionId: e.execution?.id,\n  url: e.execution?.url,\n  at: new Date().toISOString(),\n} }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "On workflow error": {
+      "main": [
+        [
+          {
+            "node": "Alert (mock)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "pinData": {}
+}

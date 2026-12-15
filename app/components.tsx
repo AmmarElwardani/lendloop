@@ -218,6 +218,12 @@ function LoanRow({ loan, as }: { loan: LoanView; as: "borrower" | "owner" | "adm
         <p className="text-sm text-stone-600">
           {loan.startDate} → {loan.endDate}
         </p>
+        {loan.lastEvent && (
+          <p className={`text-xs ${loan.lastEvent.status === "failed" ? "text-red-600" : "text-stone-500"}`}>
+            {loan.lastEvent.type === "reminder_sent" ? "Reminder" : "Notification"} {loan.lastEvent.status} ·{" "}
+            {new Date(loan.lastEvent.at).toLocaleString()}
+          </p>
+        )}
         <ErrorText error={error} />
       </div>
       <div className="flex flex-wrap items-center gap-2">

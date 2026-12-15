@@ -127,9 +127,34 @@
           "responseCode": 401
         }
       }
+    },
+    {
+      "id": "27ea9df4-478a-5381-8750-f85675f3495f",
+      "name": "Reject (mark run failed)",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        880,
+        120
+      ],
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "={{ \"Rejected request: \" + $json.reason }}"
+      }
     }
   ],
   "connections": {
+    "Respond 401": {
+      "main": [
+        [
+          {
+            "node": "Reject (mark run failed)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Webhook": {
       "main": [
         [
@@ -194,7 +219,8 @@
     }
   },
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "lendloopErrors01"
   },
   "active": false,
   "pinData": {}
