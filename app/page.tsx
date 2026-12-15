@@ -1,6 +1,6 @@
 "use client";
 
-import { Show, SignInButton, UserButton } from "@clerk/nextjs";
+import { Show, SignInButton, SignOutButton, UserButton } from "@clerk/nextjs";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 
@@ -17,7 +17,12 @@ export default function Home() {
         </SignInButton>
       </Show>
       <Show when="signed-in">
-        <UserButton />
+        <div className="flex items-center gap-3">
+          <UserButton />
+          <SignOutButton>
+            <button className="rounded border px-4 py-2">Sign out</button>
+          </SignOutButton>
+        </div>
       </Show>
       <pre className="rounded bg-gray-100 p-3 text-sm">Convex sees: {JSON.stringify(me)}</pre>
     </main>
