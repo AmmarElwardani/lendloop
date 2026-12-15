@@ -1,0 +1,20 @@
+# Local n8n. Secrets come from .env.n8n (gitignored); see .env.example.
+services:
+  n8n:
+    image: n8nio/n8n:latest
+    ports:
+      - "5678:5678"
+    env_file: .env.n8n
+    environment:
+      - GENERIC_TIMEZONE=UTC
+      - TZ=UTC
+      # Let Code nodes read the HMAC secrets via $env and use Node's crypto module
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - NODE_FUNCTION_ALLOW_BUILTIN=crypto
+    extra_hosts:
+      # lets n8n reach services on your Mac (e.g. a local Convex backend)
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - n8n_data:/home/node/.n8n
+volumes:
+  n8n_data:
