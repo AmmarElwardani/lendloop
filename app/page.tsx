@@ -6,7 +6,7 @@ import { api } from "@/convex/_generated/api";
 
 // Step 0 placeholder: replaced by the real public page in Step 3.
 export default function Home() {
-  const me = useQuery(api.users.whoami);
+  const me = useQuery(api.users.me);
   return (
     <main className="mx-auto max-w-xl p-8 space-y-4">
       <h1 className="text-2xl font-semibold">LendLoop</h1>

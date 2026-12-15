@@ -8,6 +8,9 @@
  * @module
  */
 
+import type * as lib from "../lib.js";
+import type * as loans from "../loans.js";
+import type * as tools from "../tools.js";
 import type * as users from "../users.js";
 
 import type {
@@ -17,6 +20,9 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  lib: typeof lib;
+  loans: typeof loans;
+  tools: typeof tools;
   users: typeof users;
 }>;
 
