@@ -72,5 +72,8 @@ describe("POST /reminder-status", () => {
     expect((await postStatus(t, { loanId, idempotencyKey: "reminder:someOtherLoan:2026-01-01", status: "sent" })).status).toBe(400);
     expect((await postStatus(t, { loanId, idempotencyKey: `reminder:${loanId}:2026-01-01`, status: "maybe" })).status).toBe(400);
     expect((await postStatus(t, { loanId: "nope", idempotencyKey: "reminder:nope:2026-01-01", status: "sent" })).status).toBe(404);
+    // Regex metacharacters in the id are plain text, not a pattern.
+    expect((await postStatus(t, { loanId: "(", idempotencyKey: "reminder:(:2026-01-01", status: "sent" })).status).toBe(404);
+    expect((await postStatus(t, { loanId: ".*", idempotencyKey: `reminder:${loanId}:2026-01-01`, status: "sent" })).status).toBe(400);
   });
 });

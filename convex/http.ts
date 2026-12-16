@@ -59,7 +59,8 @@ http.route({
     if (
       typeof loanId !== "string" ||
       typeof idempotencyKey !== "string" ||
-      !new RegExp(`^reminder:${loanId}:\\d{4}-\\d{2}-\\d{2}$`).test(idempotencyKey) ||
+      !idempotencyKey.startsWith(`reminder:${loanId}:`) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(idempotencyKey.slice(`reminder:${loanId}:`.length)) ||
       (status !== "sent" && status !== "failed") ||
       (detail !== undefined && typeof detail !== "string")
     ) {
